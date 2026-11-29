@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -23,6 +24,9 @@ import pytest
 TL_BIN = os.environ.get("TL_CLI_BIN", "tl")
 # Generous: a raw db query against a cold backend can take tens of seconds.
 DEFAULT_TIMEOUT = 120
+# Live API requests can briefly return a gateway/service 503 during deploys.
+# Retry only that explicit response; other failures remain immediate.
+MAX_TRANSIENT_503_RETRIES = 2
 # When truthy (the cli-integration workflow sets it), an absent CLI or an
 # unreachable/unauthenticated API is a hard FAILURE instead of a skip. That is
 # what makes a real outage, an expired/removed TL_API_KEY, or a broken deploy
@@ -96,7 +100,14 @@ def tl_json():
     """
 
     def _run_json(*args: str, timeout: int = DEFAULT_TIMEOUT):
-        proc = _run(*args, "--json", timeout=timeout)
+        for attempt in range(MAX_TRANSIENT_503_RETRIES + 1):
+            proc = _run(*args, "--json", timeout=timeout)
+            if (proc.returncode == 0 or "HTTP 503" not in proc.stderr
+                    or attempt == MAX_TRANSIENT_503_RETRIES):
+                break
+            # These integration tests are read-only, so repeating a request
+            # after a service-unavailable response cannot duplicate writes.
+            time.sleep(2 ** attempt)
         cmd = "tl " + " ".join([*args, "--json"])
         assert proc.returncode == 0, f"`{cmd}` failed (exit {proc.returncode}): {proc.stderr.strip()}"
         try:
