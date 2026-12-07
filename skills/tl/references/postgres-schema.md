@@ -49,8 +49,6 @@ The profile table is tightly coupled with the brand table for media buyers, so m
 | `rejected_date` | timestamptz | When rejected |
 | `proposal_approved_date` | timestamptz | When proposal was approved |
 | `draft_expected_date` | date | Expected draft delivery |
-| `actual_end_date` | timestamptz | Actual end date |
-| `scheduled_end_date` | timestamptz | Scheduled end date |
 | `rejection_reason` | int | Rejection reason code (1–24). See "`rejection_reason` Constants" below for the code → label mapping. Set when `publish_status IN (4, 5, 9)` (closed-lost). |
 | `rejection_reason_details` | text | Free-text rejection details. Sometimes contains AM/agency notes like *"english content only"*, *"isn't talking about stocks"*, *"channel does not exist"*. Use as supplementary context, not primary classification. |
 | `cost` | float | Cost of the deal to TL |
