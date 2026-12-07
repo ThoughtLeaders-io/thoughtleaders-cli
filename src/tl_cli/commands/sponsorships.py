@@ -199,7 +199,7 @@ def create_cmd(
     price: Optional[float] = typer.Option(None, "--price", "-p", help="Deal price"),
     integration: Optional[str] = typer.Option(
         None, "--integration",
-        help="Ad spot integration: mention (default), dedicated, interview, product_placement, usage_rights, youtube_short",
+        help="Ad spot integration: mention (default), dedicated, interview, back_catalog, product_placement, usage_rights, youtube_short",
     ),
     json_output: bool = typer.Option(False, "--json", help="JSON output"),
     toon_output: bool = typer.Option(False, "--toon", help="TOON output (token-efficient for LLMs)"),
