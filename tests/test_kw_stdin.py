@@ -1,4 +1,4 @@
-"""How the tl-keyword-research scripts take keywords from stdin: they wait for input to start, never forever.
+"""How the tl-keyword-research scripts read stdin: they wait for input to start, never forever.
 
 Each test runs a real script process on a real stdin, so a blocked read shows up as a timeout instead of hanging the
 suite. The process answers its own `tl` calls with an empty result, which works the same on every platform.
@@ -6,6 +6,7 @@ suite. The process answers its own `tl` calls with an empty result, which works 
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -30,6 +31,19 @@ tl_data.STDIN_WAIT = float(wait)
 subprocess.run = lambda args, **kw: subprocess.CompletedProcess(args, 0, '{"results": [], "total": 0, "aggregations": {}}', "")
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
+
+# What each script needs on stdin, and an argument list that makes it read there.
+PIPED = {
+    "probe.py": ([], ["woodworking"]),
+    "search_videos.py": ([], ["woodworking"]),
+    "search_channels.py": ([], ["woodworking"]),
+    "build_report.py": ([], {"report_type": "videos", "groups": [{"text": "woodworking"}]}),
+    "expand_entities.py": ([], {"entities": [{"name": "woodworking"}]}),
+    "select_keywords.py": (
+        ["--emit-batch"],
+        {"level": "topic", "keywords": [{"keyword": "woodworking", "samples": [{"title": "A bench", "summary": ""}]}]},
+    ),
+}
 
 needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot hand a process a socket as stdin")
 
@@ -61,6 +75,9 @@ def open_socket():
         ("probe.py", [], 1),  # no candidates at all: says so and stops
         ("search_videos.py", ["--group", "woodworking"], 0),
         ("search_channels.py", ["--group", "woodworking"], 0),
+        ("build_report.py", [], 1),
+        ("expand_entities.py", [], 1),
+        ("select_keywords.py", ["--emit-batch"], 1),
     ],
 )
 def test_idle_stdin_is_given_up_on(channel, script, args, exit_code):
@@ -71,22 +88,25 @@ def test_idle_stdin_is_given_up_on(channel, script, args, exit_code):
     assert IDLE in done.stderr
 
 
-@pytest.mark.parametrize("script", ["probe.py", "search_videos.py", "search_channels.py"])
+@pytest.mark.parametrize("script", PIPED)
 def test_redirected_file_is_read(tmp_path, script):
-    saved = tmp_path / "keywords.json"
-    saved.write_text('["woodworking"]')
+    args, piped = PIPED[script]
+    saved = tmp_path / "input.json"
+    saved.write_text(json.dumps(piped))
     with saved.open() as redirected:
-        assert "woodworking" in run(script, stdin=redirected).stdout
+        done = run(script, *args, stdin=redirected)
+    assert "woodworking" in done.stdout, done.stderr
 
 
 @needs_posix
-@pytest.mark.parametrize("script", ["probe.py", "search_videos.py", "search_channels.py"])
+@pytest.mark.parametrize("script", PIPED)
 def test_socket_that_carries_input_is_read(script):
+    args, piped = PIPED[script]
     with open_socket() as (stdin, writer):
-        writer.sendall(b'["woodworking"]')
+        writer.sendall(json.dumps(piped).encode())
         writer.shutdown(socket.SHUT_WR)
-        done = run(script, stdin=stdin)
-    assert "woodworking" in done.stdout
+        done = run(script, *args, stdin=stdin)
+    assert "woodworking" in done.stdout, done.stderr
     assert IDLE not in done.stderr
 
 
@@ -118,3 +138,11 @@ def test_empty_input_does_not_wait():
     done = run("probe.py", input="")
     assert done.returncode == 1
     assert IDLE not in done.stderr
+
+
+@pytest.mark.parametrize("script", ["probe.py", "build_report.py", "expand_entities.py", "select_keywords.py"])
+def test_library_scripts_load_on_their_own(tmp_path, script):
+    """These four can be loaded by path from another program, which has no shared directory next to them."""
+    alone = shutil.copy(SCRIPTS / script, tmp_path)
+    done = subprocess.run([sys.executable, "-I", alone, "--help"], capture_output=True, text=True, timeout=10)
+    assert done.returncode == 0, done.stderr

@@ -282,7 +282,7 @@ def read_piped_stdin() -> str:
     try:
         item = received.get(timeout=STDIN_WAIT)
     except queue.Empty:
-        sys.stderr.write(f"nothing arrived on stdin within {STDIN_WAIT:g} seconds; continuing without piped input\n")
+        sys.stderr.write(f"nothing arrived on stdin within {STDIN_WAIT:g} seconds; treating it as empty\n")
         return ""
     chunks = []
     while item:

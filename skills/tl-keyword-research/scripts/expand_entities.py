@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import pathlib
 import re
 import sys
 
@@ -269,11 +270,14 @@ def probe_batch(resolver_reply, *, existing=None, max_insider=MAX_INSIDER_DEFAUL
 
 
 def load_resolver():
-    if sys.stdin.isatty():
-        sys.exit("pipe the keyword-entity-resolver JSON on stdin")
-    raw = sys.stdin.read().strip()
+    # Imported here: loaded as a library, this file needs only the standard library.
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+    import tl_data
+
+    raw = tl_data.read_piped_stdin().strip()
     if not raw:
-        sys.exit("empty stdin; expected the resolver JSON object")
+        sys.exit("pipe the keyword-entity-resolver JSON object on stdin; it must start arriving "
+                 f"within {tl_data.STDIN_WAIT:g} seconds")
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
