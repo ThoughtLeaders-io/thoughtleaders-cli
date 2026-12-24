@@ -42,10 +42,14 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import pathlib
 import re
 import subprocess
 import sys
 from collections.abc import Callable
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+import tl_data  # noqa: E402
 
 # Article-level (doc_type:article) text fields vs channel-level (doc_type:channel).
 # `summary` holds the video's creator-written description (links, hashtags, promo)
@@ -328,7 +332,7 @@ def collect_candidates(argv_words):
     """
     if argv_words:
         return [w for w in argv_words if w.strip()]
-    if sys.stdin.isatty():
+    if not tl_data.stdin_is_piped():
         return []
     raw = sys.stdin.read().strip()
     if not raw:

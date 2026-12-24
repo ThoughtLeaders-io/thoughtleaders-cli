@@ -25,8 +25,12 @@ Output (stdout): a single JSON object — see OUTPUT_SHAPE at the bottom.
 import argparse
 import datetime
 import json
+import pathlib
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+import tl_data  # noqa: E402
 
 DEFAULT_FIELDS = "title^4,summary^2,transcript^1"  # title > summary > transcript
 # ES channel docs keep the LEGACY field names (reach / is_tl_channel …) — the
@@ -293,7 +297,7 @@ def sponsorability(doc):
 def collect_keywords(argv_words):
     if argv_words:
         return [w.strip() for w in argv_words if w.strip()]
-    if sys.stdin.isatty():
+    if not tl_data.stdin_is_piped():
         return []
     raw = sys.stdin.read().strip()
     if not raw:

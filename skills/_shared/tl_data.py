@@ -32,12 +32,14 @@ Public API:
     db_es(body: dict) -> list[dict]   rows (the CLI's ``results`` list)
     whoami()          -> dict
     preflight()       -> None         raises CliUnavailable if unusable
+    stdin_is_piped()  -> bool         True when reading stdin will end
 """
 from __future__ import annotations
 
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -241,6 +243,19 @@ def whoami(*, timeout: int = DEFAULT_TIMEOUT) -> dict:
 def preflight() -> None:
     """Confirm the tl CLI is usable; raise CliUnavailable otherwise."""
     _tl(["whoami"], timeout=60)
+
+
+def stdin_is_piped() -> bool:
+    """True when stdin is a pipe or a regular file, so a read of it ends.
+
+    An AI agent can start a script with an open socket as stdin: not a
+    terminal, but never written to or closed, so a read blocks forever.
+    """
+    try:
+        mode = os.fstat(sys.stdin.fileno()).st_mode
+    except (AttributeError, OSError, ValueError):  # no stdin, or not a real file
+        return False
+    return stat.S_ISFIFO(mode) or stat.S_ISREG(mode)
 
 
 def report_run(skill: str, outcome: str = "completed") -> None:
