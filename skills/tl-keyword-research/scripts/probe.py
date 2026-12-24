@@ -42,10 +42,17 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import pathlib
 import re
 import subprocess
 import sys
 from collections.abc import Callable
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "../../_shared"))
+try:
+    import tl_data  # noqa: E402
+except ImportError:  # loaded on its own as a library, which never reads stdin
+    tl_data = None
 
 # Article-level (doc_type:article) text fields vs channel-level (doc_type:channel).
 # `summary` holds the video's creator-written description (links, hashtags, promo)
@@ -328,11 +335,10 @@ def collect_candidates(argv_words):
     """
     if argv_words:
         return [w for w in argv_words if w.strip()]
-    if sys.stdin.isatty():
-        return []
-    raw = sys.stdin.read().strip()
+    raw = tl_data.read_piped_stdin().strip()
     if not raw:
-        return []
+        raise ProbeInputError("provide at least one candidate (positional args, or a JSON array on stdin that starts "
+                              f"arriving within {tl_data.STDIN_WAIT:g} seconds)")
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError:

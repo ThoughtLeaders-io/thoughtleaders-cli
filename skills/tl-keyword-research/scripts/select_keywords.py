@@ -41,8 +41,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import pathlib
 import sys
 import warnings
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "../../_shared"))
+try:
+    import tl_data  # noqa: E402
+except ImportError:  # loaded on its own as a library, which never reads stdin
+    tl_data = None
 
 # Friendly content keys shown to the validator, by probe level.
 BATCH_CONTENT_KEYS = {"topic": ["title", "summary"], "channel": ["name", "topic"]}
@@ -77,10 +84,12 @@ def check_probe(probe):
 
 
 def load_probe():
-    if sys.stdin.isatty():
-        sys.exit("pipe probe.py output JSON on stdin")
+    raw = tl_data.read_piped_stdin()
+    if not raw.strip():
+        sys.exit("pipe probe.py output JSON on stdin, from a saved file; it must start arriving "
+                 f"within {tl_data.STDIN_WAIT:g} seconds")
     try:
-        probe = json.loads(sys.stdin.read())
+        probe = json.loads(raw)
     except json.JSONDecodeError as exc:
         sys.exit(f"invalid probe JSON on stdin: {exc}")
     try:

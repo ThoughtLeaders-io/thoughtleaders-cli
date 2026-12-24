@@ -24,8 +24,12 @@ Output (stdout): a single JSON object — see OUTPUT_SHAPE at the bottom.
 """
 import argparse
 import json
+import pathlib
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+import tl_data  # noqa: E402
 
 DEFAULT_FIELDS = "title^4,summary^2,transcript^1"  # title > summary > transcript
 # ES channel docs keep the LEGACY field names (reach …) — the index was not
@@ -194,9 +198,7 @@ def build_enrich(channel_ids):
 def collect_keywords(argv_words):
     if argv_words:
         return [w.strip() for w in argv_words if w.strip()]
-    if sys.stdin.isatty():
-        return []
-    raw = sys.stdin.read().strip()
+    raw = tl_data.read_piped_stdin().strip()
     if not raw:
         return []
     try:
@@ -281,7 +283,8 @@ def main():
         expression = render_cnf(any_groups, not_terms)
     else:
         if not keywords:
-            sys.exit("provide keywords (positional args / JSON array on stdin), --any groups, or --group")
+            sys.exit("provide keywords (positional args, or a JSON array on stdin that starts arriving "
+                     f"within {tl_data.STDIN_WAIT:g} seconds), --any groups, or --group")
         env = run_es(build_search(keywords, fields, args.operator, args.since, args.until,
                                   args.size, args.sort, args.distinct_channels,
                                   not_terms, args.content_type))

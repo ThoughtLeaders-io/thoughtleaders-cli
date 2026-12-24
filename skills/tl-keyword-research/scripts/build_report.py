@@ -50,9 +50,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import pathlib
 import re
 import sys
 from urllib.parse import quote
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "../../_shared"))
+try:
+    import tl_data  # noqa: E402
+except ImportError:  # loaded on its own as a library, which never reads stdin
+    tl_data = None
 
 DEFAULT_APP_URL = "https://app.thoughtleaders.io"
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
@@ -475,10 +482,12 @@ def main():
     ap.add_argument("--app-url", default=DEFAULT_APP_URL, help=f"App base URL (default {DEFAULT_APP_URL})")
     args = ap.parse_args()
 
-    if sys.stdin.isatty():
-        sys.exit("pipe a JSON spec on stdin (see module docstring)")
+    raw = tl_data.read_piped_stdin()
+    if not raw.strip():
+        sys.exit("pipe a JSON spec on stdin (see module docstring); it must start arriving "
+                 f"within {tl_data.STDIN_WAIT:g} seconds")
     try:
-        spec = json.loads(sys.stdin.read())
+        spec = json.loads(raw)
     except json.JSONDecodeError as exc:
         sys.exit(f"invalid JSON on stdin: {exc}")
 
