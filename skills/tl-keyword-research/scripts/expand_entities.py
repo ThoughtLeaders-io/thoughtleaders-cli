@@ -51,6 +51,12 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+try:
+    import tl_data  # noqa: E402
+except ImportError:  # loaded on its own as a library, which never reads stdin
+    tl_data = None
+
 MAX_INSIDER_DEFAULT = 40
 
 _ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
@@ -270,10 +276,6 @@ def probe_batch(resolver_reply, *, existing=None, max_insider=MAX_INSIDER_DEFAUL
 
 
 def load_resolver():
-    # Imported here: loaded as a library, this file needs only the standard library.
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
-    import tl_data
-
     raw = tl_data.read_piped_stdin().strip()
     if not raw:
         sys.exit("pipe the keyword-entity-resolver JSON object on stdin; it must start arriving "

@@ -45,6 +45,12 @@ import pathlib
 import sys
 import warnings
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+try:
+    import tl_data  # noqa: E402
+except ImportError:  # loaded on its own as a library, which never reads stdin
+    tl_data = None
+
 # Friendly content keys shown to the validator, by probe level.
 BATCH_CONTENT_KEYS = {"topic": ["title", "summary"], "channel": ["name", "topic"]}
 
@@ -78,10 +84,6 @@ def check_probe(probe):
 
 
 def load_probe():
-    # Imported here: loaded as a library, this file needs only the standard library.
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
-    import tl_data
-
     raw = tl_data.read_piped_stdin()
     if not raw.strip():
         sys.exit("pipe probe.py output JSON on stdin, from a saved file; it must start arriving "

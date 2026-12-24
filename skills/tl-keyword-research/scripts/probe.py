@@ -48,6 +48,12 @@ import subprocess
 import sys
 from collections.abc import Callable
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+try:
+    import tl_data  # noqa: E402
+except ImportError:  # loaded on its own as a library, which never reads stdin
+    tl_data = None
+
 # Article-level (doc_type:article) text fields vs channel-level (doc_type:channel).
 # `summary` holds the video's creator-written description (links, hashtags, promo)
 # — not an AI summary. Article-level `description` is empty and `content` is
@@ -329,10 +335,6 @@ def collect_candidates(argv_words):
     """
     if argv_words:
         return [w for w in argv_words if w.strip()]
-    # Imported here: loaded as a library, this file needs only the standard library.
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
-    import tl_data
-
     raw = tl_data.read_piped_stdin().strip()
     if not raw:
         raise ProbeInputError("provide at least one candidate (positional args, or a JSON array on stdin that starts "

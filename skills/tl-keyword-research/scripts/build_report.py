@@ -55,6 +55,12 @@ import re
 import sys
 from urllib.parse import quote
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+try:
+    import tl_data  # noqa: E402
+except ImportError:  # loaded on its own as a library, which never reads stdin
+    tl_data = None
+
 DEFAULT_APP_URL = "https://app.thoughtleaders.io"
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 # A keyword group's text is a simple_query_string. These characters turn it into
@@ -475,10 +481,6 @@ def main():
     )
     ap.add_argument("--app-url", default=DEFAULT_APP_URL, help=f"App base URL (default {DEFAULT_APP_URL})")
     args = ap.parse_args()
-
-    # Imported here: loaded as a library, this file needs only the standard library.
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
-    import tl_data
 
     raw = tl_data.read_piped_stdin()
     if not raw.strip():
