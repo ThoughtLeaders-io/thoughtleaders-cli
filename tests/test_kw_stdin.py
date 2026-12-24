@@ -1,53 +1,120 @@
-"""The tl-keyword-research scripts that take keywords as arguments or on stdin never block on a stdin nobody writes to.
+"""How the tl-keyword-research scripts take keywords from stdin: they wait for input to start, never forever.
 
-They run as real processes against a stub `tl`: a blocked read shows up as a timeout instead of hanging the suite.
+Each test runs a real script process on a real stdin, so a blocked read shows up as a timeout instead of hanging the
+suite. The process answers its own `tl` calls with an empty result, which works the same on every platform.
 """
 
+import json
 import os
 import socket
 import subprocess
 import sys
+import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "tl-keyword-research" / "scripts"
+SKILLS = Path(__file__).resolve().parents[1] / "skills"
+SCRIPTS = SKILLS / "tl-keyword-research" / "scripts"
+IDLE = "nothing arrived on stdin"
+
+# argv: seconds to wait for stdin, the shared directory, the script, its arguments
+RUNNER = """
+import runpy, subprocess, sys
+wait, shared, *sys.argv = sys.argv[1:]
+sys.path.insert(0, shared)
+import tl_data
+tl_data.STDIN_WAIT = float(wait)
+subprocess.run = lambda args, **kw: subprocess.CompletedProcess(args, 0, '{"results": [], "total": 0, "aggregations": {}}', "")
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot hand a process a socket as stdin")
 
 
-@pytest.fixture
-def run_script(tmp_path):
-    tl = tmp_path / "tl"
-    tl.write_text("#!/bin/sh\ncat > /dev/null\necho '{\"results\": [], \"total\": 0, \"aggregations\": {}}'\n")
-    tl.chmod(0o755)
-    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
-
-    def run(script, *args, **stdin):
-        return subprocess.run([sys.executable, str(SCRIPTS / script), *args], capture_output=True, text=True, env=env, timeout=20, **stdin)
-
-    return run
+def run(script, *args, wait=5.0, **stdin):
+    command = [sys.executable, "-c", RUNNER, str(wait), str(SKILLS / "_shared"), str(SCRIPTS / script), *args]
+    return subprocess.run(command, capture_output=True, text=True, timeout=10, **stdin)
 
 
+@contextmanager
+def open_pipe():
+    """A pipe whose writing end stays open here; the script gets no copy of it."""
+    reader, writer = os.pipe()
+    with open(reader, "rb") as r, open(writer, "wb", buffering=0) as w:
+        yield r, w
+
+
+@contextmanager
+def open_socket():
+    ours, theirs = socket.socketpair()
+    with ours, theirs:
+        yield theirs, ours
+
+
+@pytest.mark.parametrize("channel", [open_pipe, pytest.param(open_socket, marks=needs_posix)])
 @pytest.mark.parametrize(
     ("script", "args", "exit_code"),
     [
-        ("probe.py", [], 1),  # no candidates: says so and stops
+        ("probe.py", [], 1),  # no candidates at all: says so and stops
         ("search_videos.py", ["--group", "woodworking"], 0),
         ("search_channels.py", ["--group", "woodworking"], 0),
     ],
 )
-def test_open_socket_on_stdin_is_not_read(run_script, script, args, exit_code):
-    """An AI agent can hand a script an open socket as stdin: not a terminal, and never at end of file."""
-    ours, theirs = socket.socketpair()
-    with ours, theirs:
-        done = run_script(script, *args, stdin=theirs)
+def test_idle_stdin_is_given_up_on(channel, script, args, exit_code):
+    """Nothing is ever written and the other end stays open. The leftover reader must not hold up the exit either."""
+    with channel() as (stdin, _):
+        done = run(script, *args, wait=0.3, stdin=stdin)
     assert done.returncode == exit_code, done.stderr
+    assert IDLE in done.stderr
 
 
 @pytest.mark.parametrize("script", ["probe.py", "search_videos.py", "search_channels.py"])
-def test_keywords_on_stdin_are_still_read(run_script, tmp_path, script):
-    keywords = '["woodworking"]'
-    assert "woodworking" in run_script(script, input=keywords).stdout  # a pipe
+def test_redirected_file_is_read(tmp_path, script):
     saved = tmp_path / "keywords.json"
-    saved.write_text(keywords)
+    saved.write_text('["woodworking"]')
     with saved.open() as redirected:
-        assert "woodworking" in run_script(script, stdin=redirected).stdout
+        assert "woodworking" in run(script, stdin=redirected).stdout
+
+
+@needs_posix
+@pytest.mark.parametrize("script", ["probe.py", "search_videos.py", "search_channels.py"])
+def test_socket_that_carries_input_is_read(script):
+    with open_socket() as (stdin, writer):
+        writer.sendall(b'["woodworking"]')
+        writer.shutdown(socket.SHUT_WR)
+        done = run(script, stdin=stdin)
+    assert "woodworking" in done.stdout
+    assert IDLE not in done.stderr
+
+
+def test_slow_input_is_read_to_the_end():
+    """The wait covers only the first byte: the rest may come later than it allows."""
+    with open_pipe() as (stdin, writer):
+
+        def produce():
+            time.sleep(1)
+            writer.write(b'["woodworking", ')
+            time.sleep(2.5)
+            writer.write(b'"joinery"]')
+            writer.close()
+
+        producer = threading.Thread(target=produce)
+        producer.start()
+        done = run("probe.py", wait=2, stdin=stdin)
+        producer.join()
+    assert "joinery" in done.stdout, done.stderr
+
+
+def test_large_input_is_read_to_the_end():
+    keywords = json.dumps(["woodworking"] * 10_000 + ["joinery"])
+    assert len(keywords) > 2 * 65536
+    assert "joinery" in run("probe.py", input=keywords).stdout
+
+
+def test_empty_input_does_not_wait():
+    done = run("probe.py", input="")
+    assert done.returncode == 1
+    assert IDLE not in done.stderr

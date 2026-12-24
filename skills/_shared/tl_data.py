@@ -32,20 +32,23 @@ Public API:
     db_es(body: dict) -> list[dict]   rows (the CLI's ``results`` list)
     whoami()          -> dict
     preflight()       -> None         raises CliUnavailable if unusable
-    stdin_is_piped()  -> bool         True when reading stdin will end
+    read_piped_stdin() -> str         piped or redirected input; never waits forever for it to start
 """
 from __future__ import annotations
 
 import json
 import os
+import queue
 import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 TL_BIN = os.environ.get("TL_CLI_BIN", "tl")
 DEFAULT_TIMEOUT = 180
+STDIN_WAIT = 5.0  # seconds a pipe or socket on stdin gets to start sending
 
 
 class CliUnavailable(RuntimeError):
@@ -245,17 +248,49 @@ def preflight() -> None:
     _tl(["whoami"], timeout=60)
 
 
-def stdin_is_piped() -> bool:
-    """True when stdin is a pipe or a regular file, so a read of it ends.
+def read_piped_stdin() -> str:
+    """All the text piped or redirected into the script; "" when there is none.
 
-    An AI agent can start a script with an open socket as stdin: not a
-    terminal, but never written to or closed, so a read blocks forever.
+    An AI agent can start a script with a pipe or socket on stdin that it never
+    writes to or closes, where a plain read blocks forever. So those get
+    STDIN_WAIT seconds to send a first byte or end; once input has started it is
+    read to the end, however slow or large.
     """
+    if sys.stdin is None or sys.stdin.isatty():
+        return ""
     try:
-        mode = os.fstat(sys.stdin.fileno()).st_mode
-    except (AttributeError, OSError, ValueError):  # no stdin, or not a real file
-        return False
-    return stat.S_ISFIFO(mode) or stat.S_ISREG(mode)
+        fd = sys.stdin.fileno()
+    except (OSError, ValueError):  # an in-memory stream
+        return sys.stdin.read()
+    if stat.S_ISREG(os.fstat(fd).st_mode):
+        return sys.stdin.read()
+
+    received: queue.SimpleQueue[bytes | OSError] = queue.SimpleQueue()
+
+    def read_to_end() -> None:
+        # os.read, not sys.stdin: a daemon thread stuck inside sys.stdin holds
+        # its lock and crashes the interpreter on exit.
+        try:
+            while chunk := os.read(fd, 65536):
+                received.put(chunk)
+            received.put(b"")
+        except OSError as exc:
+            received.put(exc)
+
+    # A thread, because select() does not take pipes on Windows.
+    threading.Thread(target=read_to_end, daemon=True).start()
+    try:
+        item = received.get(timeout=STDIN_WAIT)
+    except queue.Empty:
+        sys.stderr.write(f"nothing arrived on stdin within {STDIN_WAIT:g} seconds; continuing without piped input\n")
+        return ""
+    chunks = []
+    while item:
+        if isinstance(item, OSError):
+            raise item
+        chunks.append(item)
+        item = received.get()
+    return b"".join(chunks).decode(sys.stdin.encoding, sys.stdin.errors)
 
 
 def report_run(skill: str, outcome: str = "completed") -> None:

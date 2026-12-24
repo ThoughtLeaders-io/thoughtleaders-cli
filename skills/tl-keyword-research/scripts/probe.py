@@ -332,9 +332,7 @@ def collect_candidates(argv_words):
     """
     if argv_words:
         return [w for w in argv_words if w.strip()]
-    if not tl_data.stdin_is_piped():
-        return []
-    raw = sys.stdin.read().strip()
+    raw = tl_data.read_piped_stdin().strip()
     if not raw:
         return []
     try:
@@ -487,7 +485,8 @@ def run_probe(candidates: list, *, run_es: Callable[[dict], dict], fields: list[
 
     candidates = normalize(candidates, mode)
     if not candidates:
-        raise ProbeInputError("provide at least one candidate (positional args or JSON array on stdin)")
+        raise ProbeInputError("provide at least one candidate (positional args, or a JSON array on stdin that starts "
+                              f"arriving within {tl_data.STDIN_WAIT:g} seconds)")
 
     # Topic level needs a date cutoff; channel level uses a non-date sentinel so
     # build_body emits the posts_per_90_days "active" agg instead.

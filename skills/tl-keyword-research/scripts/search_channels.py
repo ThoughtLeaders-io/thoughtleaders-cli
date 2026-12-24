@@ -297,9 +297,7 @@ def sponsorability(doc):
 def collect_keywords(argv_words):
     if argv_words:
         return [w.strip() for w in argv_words if w.strip()]
-    if not tl_data.stdin_is_piped():
-        return []
-    raw = sys.stdin.read().strip()
+    raw = tl_data.read_piped_stdin().strip()
     if not raw:
         return []
     try:
@@ -402,7 +400,8 @@ def main():
         expression = render_cnf(any_groups, not_terms)
     else:
         if not keywords:
-            sys.exit("provide keywords (positional args / JSON array on stdin), --any groups, or --group")
+            sys.exit("provide keywords (positional args, or a JSON array on stdin that starts arriving "
+                     f"within {tl_data.STDIN_WAIT:g} seconds), --any groups, or --group")
         bool_q = search_bool(keywords, fields, args.operator, args.since, args.until,
                              not_terms, args.content_type)
         query_desc = {"mode": "flat", "operator": args.operator, "keywords": keywords, "not": not_terms}
