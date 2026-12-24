@@ -45,7 +45,7 @@ import pathlib
 import sys
 import warnings
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "../../_shared"))
 try:
     import tl_data  # noqa: E402
 except ImportError:  # loaded on its own as a library, which never reads stdin
